@@ -83,7 +83,7 @@ Negative bases with odd-denominator fractional exponents return real values, so 
 └── README.md
 ```
 
-The math functions (`derle`, `hesapla`, `kok_bul`, `dokunma_bul`) are independent of Tkinter and can be imported and unit-tested on their own.
+The math core (expression parsing, root finding) is independent of Tkinter and can be imported and tested on its own.
 
 ## Roadmap
 
