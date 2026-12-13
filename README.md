@@ -29,11 +29,16 @@ A lightweight desktop function plotter built with Python and Tkinter. Plot up to
 
 ## Getting Started
 
+Windows users can download the latest build from the [Releases](https://github.com/ybk656/tk-function-plotter/releases) page. No Python installation required.
+
+To run from source (any platform):
+
 ```bash
 git clone https://github.com/ybk656/tk-function-plotter.git
 cd tk-function-plotter
 python function_plotter.py
 ```
+
 
 ## Usage
 
