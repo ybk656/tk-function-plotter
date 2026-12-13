@@ -1,5 +1,5 @@
 # Tk Function Plotter
-
+![Demo](demo.gif)
 A lightweight desktop function plotter built with Python and Tkinter. Plot up to 25 functions at once, with automatic detection of roots, intercepts, and intersection points, live cursor coordinates, and smooth pan and zoom.
 
 <!-- Add a screenshot here, e.g. ![Screenshot](docs/screenshot.png) -->
