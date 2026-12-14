@@ -7,7 +7,7 @@ A lightweight desktop function plotter built with Python and Tkinter. Plot up to
 ## Features
 
 - **Multiple functions:** plot up to 25 functions simultaneously, each with its own color
-- - **Scrollable function list:** smoothly scroll through all added functions using the mouse wheel or scrollbar
+- **Scrollable function list:** smoothly scroll through all added functions using the mouse wheel or scrollbar
 - **Automatic analysis:**
   - x-intercepts (roots), including tangent roots such as `x^2`
   - y-intercept
@@ -47,7 +47,7 @@ python function_plotter.py
 2. A green `✓` means the expression is valid. A yellow `!` shows an error message under the row.
 3. Use the toolbar buttons (`√`, `|x|`, `sin()`, `π`, ...) to insert symbols into the last edited row.
 4. Click `✕` on a row to remove that function.
-5.Use the mouse wheel or drag the scrollbar over the function list to navigate through all added functions.
+5. Use the mouse wheel or drag the scrollbar over the function list to navigate through all added functions.
 
 ### Expression syntax
 
