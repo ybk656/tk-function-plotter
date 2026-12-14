@@ -293,15 +293,22 @@ class FonksiyonCizici:
 
         liste_dis = tk.Frame(sol_panel, bg="#f3f4f6")
         liste_dis.pack(fill=tk.BOTH, expand=True, pady=4)
-        self.liste_tuval = tk.Canvas(liste_dis, bg="#f3f4f6", highlightthickness=0)
+        # The scrollbar is packed first so it always keeps its space; the canvas gets the rest.
+        self.liste_tuval = tk.Canvas(liste_dis, bg="#f3f4f6", highlightthickness=0, width=220)
         kaydirma = tk.Scrollbar(liste_dis, orient="vertical", command=self.liste_tuval.yview)
+        kaydirma.pack(side=tk.RIGHT, fill=tk.Y)
+        self.liste_tuval.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.liste_icerik = tk.Frame(self.liste_tuval, bg="#f3f4f6")
         self.liste_icerik.bind(
             "<Configure>", lambda e: self.liste_tuval.configure(scrollregion=self.liste_tuval.bbox("all")))
-        self.liste_tuval.create_window((0, 0), window=self.liste_icerik, anchor="nw", width=235)
+        pencere_id = self.liste_tuval.create_window((0, 0), window=self.liste_icerik, anchor="nw")
+        self.liste_tuval.bind(
+            "<Configure>", lambda e: self.liste_tuval.itemconfigure(pencere_id, width=e.width))
         self.liste_tuval.configure(yscrollcommand=kaydirma.set)
-        self.liste_tuval.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        kaydirma.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Mouse wheel scrolls the function list while the cursor is over it.
+        for olay in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            liste_dis.bind_all(olay, self.liste_kaydir, add="+")
 
         self.btn_ekle = tk.Button(sol_panel, text=f"+ Add Function (Max. {MAKS_FONKSIYON})",
                                   font=("Arial", 10, "bold"), bg="#2563eb", fg="white", pady=5,
@@ -389,7 +396,25 @@ class FonksiyonCizici:
             guncelle()
         if odak:
             giris.focus_set()
+            # Scroll to the new row so it is visible even when the list is long.
+            self.pencere.update_idletasks()
+            self.liste_tuval.yview_moveto(1.0)
         self.cizim_planla()
+
+    def liste_kaydir(self, e):
+        """Scrolls the function list with the mouse wheel when the pointer is over the left panel."""
+        try:
+            hedef = self.pencere.winfo_containing(e.x_root, e.y_root)
+        except KeyError:
+            return
+        if hedef is None or str(hedef).startswith(str(self.tuval)):
+            return
+        if self.liste_icerik.winfo_height() <= self.liste_tuval.winfo_height():
+            return
+        if e.num == 4 or getattr(e, "delta", 0) > 0:
+            self.liste_tuval.yview_scroll(-2, "units")
+        else:
+            self.liste_tuval.yview_scroll(2, "units")
 
     def sayac_guncelle(self):
         self.sayac_etiketi.config(text=f"Functions ({len(self.fonksiyonlar)}/{MAKS_FONKSIYON})")
