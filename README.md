@@ -2,7 +2,6 @@
 ![Demo](demo.gif)
 A lightweight desktop function plotter built with Python and Tkinter. Plot up to 25 functions at once, with automatic detection of roots, intercepts, and intersection points, live cursor coordinates, and smooth pan and zoom.
 
-<!-- Add a screenshot here, e.g. ![Screenshot](docs/screenshot.png) -->
 
 ## Features
 
@@ -15,7 +14,7 @@ A lightweight desktop function plotter built with Python and Tkinter. Plot up to
 - **Robust rendering:** asymptotes (`1/x`, `tan(x)`) and domain gaps (`sqrt(x)`, `ln(x)`) are handled without false roots or stray connecting lines
 - **Interactive canvas:**
   - drag to pan
-  - mouse wheel to zoom, centered on the cursor
+  - mouse wheel to zoom or buttons , centered on the cursor
   - live `X / Y` cursor coordinates
   - press `R` (or click **Reset (R)**) to reset the view
 - **Adaptive grid:** grid spacing and labels adjust automatically to the zoom level, including fractional steps
