@@ -2,6 +2,8 @@ import ast
 import math
 import operator
 import re
+import sys
+import time
 import tkinter as tk
 from fractions import Fraction
 
@@ -253,6 +255,9 @@ class FonksiyonCizici:
         self.cizim_bekliyor = False
         self.fonksiyonlar = []
         self.son_veri = None
+        self.etiketler = []
+        self.son_hareket = 0.0
+        self.sikistirma = None
 
         pencere.title("Advanced Multi-Function Plotter (25 Functions + Intersections + Live Position)")
         pencere.geometry("1080x650")
@@ -260,6 +265,7 @@ class FonksiyonCizici:
 
         self.fonksiyon_ekle("x^2 - 4")
         self.fonksiyon_ekle("x + 2")
+        pencere.after(300, self.dokunmatik_kur)
 
     # ---------------- layout ----------------
 
@@ -323,6 +329,13 @@ class FonksiyonCizici:
             bg="#1f2937", fg="#f9fafb", padx=10, pady=5, relief=tk.RAISED, bd=1)
         self.koordinat_etiketi.place(x=12, y=12)
 
+        # Large touch-friendly zoom buttons (many smart boards deliver no pinch gesture).
+        zoom_cerceve = tk.Frame(self.tuval, bg="white")
+        zoom_cerceve.place(relx=1.0, rely=1.0, x=-14, y=-14, anchor="se")
+        for metin, carpan in (("+", 1.25), ("−", 0.8)):
+            tk.Button(zoom_cerceve, text=metin, font=("Arial", 18, "bold"), width=3, bg="#e5e7eb",
+                      relief=tk.FLAT, command=lambda c=carpan: self.yakinlastir(c)).pack(pady=3)
+
         self.tuval.bind("<Motion>", self.fare_hareket)
         self.tuval.bind("<MouseWheel>", self.tekerlek)
         self.tuval.bind("<Button-4>", self.tekerlek)
@@ -332,6 +345,10 @@ class FonksiyonCizici:
         self.tuval.bind("<Configure>", lambda e: self.cizim_planla())
         p.bind("<r>", self.r_tusu)
         p.bind("<R>", self.r_tusu)
+        for tus in ("<plus>", "<equal>", "<KP_Add>"):
+            p.bind(tus, lambda e: self.tus_zoom(1.25))
+        for tus in ("<minus>", "<KP_Subtract>"):
+            p.bind(tus, lambda e: self.tus_zoom(0.8))
 
     # ---------------- function rows ----------------
 
@@ -445,6 +462,7 @@ class FonksiyonCizici:
     def ciz(self):
         self.cizim_bekliyor = False
         self.tuval.delete("all")
+        self.etiketler = []
         w, h = self.tuval.winfo_width(), self.tuval.winfo_height()
         if w <= 1:
             w, h = 760, 620
@@ -462,6 +480,7 @@ class FonksiyonCizici:
 
         if len(veriler) > 1:
             self.kesisim_ciz(veriler, w, h, cx, cy)
+        self.etiketleri_ciz()
 
     def izgara_ciz(self, w, h, cx, cy):
         olcek = self.olcek
@@ -494,11 +513,77 @@ class FonksiyonCizici:
         if len(noktalar) >= 4:
             self.tuval.create_line(noktalar, fill=renk, width=2.5)
 
+    @staticmethod
+    def _kes(p0, q0, p1, q1, alt, ust):
+        """Clips a segment to the horizontal band alt <= y <= ust; None if fully outside."""
+        if (q0 < alt and q1 < alt) or (q0 > ust and q1 > ust):
+            return None
+        a0, b0, a1, b1 = p0, q0, p1, q1
+        dq = b1 - b0
+
+        def x_at(y):
+            return a0 + (y - b0) / dq * (a1 - a0)
+
+        if b0 < alt:
+            p0, q0 = x_at(alt), alt
+        elif b0 > ust:
+            p0, q0 = x_at(ust), ust
+        if b1 < alt:
+            p1, q1 = x_at(alt), alt
+        elif b1 > ust:
+            p1, q1 = x_at(ust), ust
+        return p0, q0, p1, q1
+
     def egri_ciz(self, g, renk, w, h, cx, cy):
-        """Draws the curve, its roots and y-intercept; returns the px -> (x, y) map."""
+        """Draws the curve, its roots and y-intercept; returns the px -> (x, y) map.
+        Steep parts are subdivided and clipped to the view instead of being dropped."""
         olcek = self.olcek
         gf = lambda t: hesapla(g, t)
-        noktalar, kokler, harita, onceki, opy = [], [], {}, [], None
+        sinir = 1e12
+
+        def gk(t):
+            y = gf(t)
+            return None if y is None else max(-sinir, min(sinir, y))
+
+        alt, ust = -h, 2 * h
+        noktalar, kokler, harita, onceki = [], [], {}, []
+
+        def bosalt():
+            nonlocal noktalar
+            self._cizgi(noktalar, renk)
+            noktalar = []
+
+        def ekle(p0, q0, p1, q1):
+            nonlocal noktalar
+            k = self._kes(p0, q0, p1, q1, alt, ust)
+            if k is None:
+                bosalt()
+                return
+            a0, b0, a1, b1 = k
+            if noktalar and (abs(noktalar[-2] - a0) > 1e-6 or abs(noktalar[-1] - b0) > 1e-6):
+                bosalt()
+            if not noktalar:
+                noktalar.extend([a0, b0])
+            noktalar.extend([a1, b1])
+
+        def birlestir(x0, y0, x1, y1, d=0):
+            """Joins two samples. Large jumps are bisected: a steep but continuous curve
+            stays connected, a real discontinuity (asymptote) is left open."""
+            p0, p1 = cx + x0 * olcek, cx + x1 * olcek
+            q0, q1 = cy - y0 * olcek, cy - y1 * olcek
+            if abs(q1 - q0) <= h or (q0 < alt and q1 < alt) or (q0 > ust and q1 > ust):
+                ekle(p0, q0, p1, q1)
+                return
+            xm = (x0 + x1) / 2
+            ym = gk(xm)
+            if ym is None:
+                return
+            if d >= 6:
+                if min(y0, y1) <= ym <= max(y0, y1):
+                    ekle(p0, q0, p1, q1)
+                return
+            birlestir(x0, y0, xm, ym, d + 1)
+            birlestir(xm, ym, x1, y1, d + 1)
 
         def kok_ekle(k):
             if k is not None and not any(abs(k - q) < 5.0 / olcek for q in kokler):
@@ -506,13 +591,12 @@ class FonksiyonCizici:
 
         for px in range(0, w + 3, 3):
             xm = (px - cx) / olcek
-            ym = gf(xm)
+            ym = gk(xm)
             harita[px] = (xm, ym)
             if ym is None:
-                self._cizgi(noktalar, renk)
-                noktalar, onceki, opy = [], [], None
+                bosalt()
+                onceki = []
                 continue
-            py = cy - ym * olcek
 
             if onceki:
                 ox, oy = onceki[-1]
@@ -523,33 +607,33 @@ class FonksiyonCizici:
                 if (y0 * y1 > 0 and y1 * ym > 0 and abs(y1) <= abs(y0) and abs(y1) <= abs(ym)
                         and abs(y1) * olcek < 20):
                     kok_ekle(dokunma_bul(gf, x0, xm))
+            if onceki:
+                birlestir(onceki[-1][0], onceki[-1][1], xm, ym)
             onceki = (onceki + [(xm, ym)])[-2:]
-
-            if opy is not None and abs(py - opy) > h * 1.5:
-                self._cizgi(noktalar, renk)
-                noktalar = []
-            if -h * 2 <= py <= h * 3:
-                noktalar.extend([px, py])
-            else:
-                self._cizgi(noktalar, renk)
-                noktalar = []
-            opy = py
-        self._cizgi(noktalar, renk)
+        bosalt()
 
         y0 = gf(0.0)
         if y0 is not None:
             py0 = cy - y0 * olcek
             if 0 <= cx <= w and 0 <= py0 <= h:
                 self.tuval.create_oval(cx - 4, py0 - 4, cx + 4, py0 + 4, fill=renk, outline="white")
-                self.tuval.create_text(cx + 26, py0 - 8, text=f"(0,{fmt(y0)})", fill=renk,
-                                       font=("Arial", 8, "bold"))
+                self.etiketler.append((cx + 26, py0 - 8, f"(0,{fmt(y0)})", renk))
         for k in kokler:
             pkx = cx + k * olcek
             if 0 <= pkx <= w and 0 <= cy <= h:
                 self.tuval.create_oval(pkx - 4, cy - 4, pkx + 4, cy + 4, fill=renk, outline="white")
-                self.tuval.create_text(pkx, cy - 12, text=f"({fmt(k)},0)", fill=renk,
-                                       font=("Arial", 8, "bold"))
+                self.etiketler.append((pkx, cy - 12, f"({fmt(k)},0)", renk))
         return harita
+
+    def etiketleri_ciz(self):
+        """Draws root / intercept labels last, each on a white box so grid lines don't cut the text."""
+        for x, y, metin, renk in self.etiketler:
+            t = self.tuval.create_text(x, y, text=metin, fill=renk, font=("Arial", 8, "bold"))
+            kutu = self.tuval.bbox(t)
+            if kutu:
+                x0, y0, x1, y1 = kutu
+                r = self.tuval.create_rectangle(x0 - 2, y0 - 1, x1 + 2, y1 + 1, fill="white", outline="")
+                self.tuval.tag_lower(r, t)
 
     def kesisim_ciz(self, veriler, w, h, cx, cy):
         olcek = self.olcek
@@ -583,6 +667,111 @@ class FonksiyonCizici:
 
     # ---------------- mouse / keyboard ----------------
 
+    def dokunmatik_kur(self):
+        """Two-finger pinch zoom + pan on Windows touch screens (WM_GESTURE).
+        Any failure is ignored: mouse, wheel, keys and the +/- buttons keep working."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            WM_GESTURE, GID_ZOOM, GF_BEGIN, GF_END, GWLP_WNDPROC = 0x0119, 3, 1, 4, -4
+            LRESULT = ctypes.c_ssize_t
+            WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT,
+                                         wintypes.WPARAM, wintypes.LPARAM)
+
+            class POINTS(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short)]
+
+            def gesture_yapisi(paket):
+                class GESTUREINFO(ctypes.Structure):
+                    _pack_ = paket
+                    _fields_ = [("cbSize", wintypes.UINT), ("dwFlags", wintypes.DWORD),
+                                ("dwID", wintypes.DWORD), ("hwndTarget", wintypes.HWND),
+                                ("ptsLocation", POINTS), ("dwInstanceID", wintypes.DWORD),
+                                ("dwSequenceID", wintypes.DWORD), ("ullArguments", ctypes.c_ulonglong),
+                                ("cbExtraArgs", wintypes.UINT)]
+                return GESTUREINFO
+
+            yapilar = [gesture_yapisi(4), gesture_yapisi(8)]
+            calisan = []
+
+            if ctypes.sizeof(ctypes.c_void_p) == 8:
+                set_long = user32.SetWindowLongPtrW
+            else:
+                set_long = user32.SetWindowLongW
+            set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+            set_long.restype = ctypes.c_void_p
+            user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT,
+                                               wintypes.WPARAM, wintypes.LPARAM]
+            user32.CallWindowProcW.restype = LRESULT
+            user32.GetGestureInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            user32.CloseGestureInfoHandle.argtypes = [ctypes.c_void_p]
+            user32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+            user32.SetGestureConfig.argtypes = [wintypes.HWND, wintypes.DWORD, wintypes.UINT,
+                                                ctypes.c_void_p, wintypes.UINT]
+
+            def zoom_isle(hwnd_, gi):
+                self.son_hareket = time.monotonic()
+                mesafe = gi.ullArguments & 0xFFFFFFFF
+                pt = wintypes.POINT(gi.ptsLocation.x, gi.ptsLocation.y)
+                user32.ScreenToClient(hwnd_, ctypes.byref(pt))
+                if gi.dwFlags & GF_BEGIN:
+                    self.sikistirma = (mesafe, pt.x, pt.y)
+                elif self.sikistirma and mesafe > 0:
+                    m0, x0, y0 = self.sikistirma
+                    self.kx += pt.x - x0
+                    self.ky += pt.y - y0
+                    if m0 > 0:
+                        self.yakinlastir(mesafe / m0, pt.x, pt.y)
+                    self.cizim_planla()
+                    self.sikistirma = (mesafe, pt.x, pt.y)
+                if gi.dwFlags & GF_END:
+                    self.sikistirma = None
+
+            def isle(hwnd_, msg, wparam, lparam):
+                if msg == WM_GESTURE:
+                    try:
+                        for Yapi in calisan + [y for y in yapilar if y not in calisan]:
+                            gi = Yapi()
+                            gi.cbSize = ctypes.sizeof(Yapi)
+                            if user32.GetGestureInfo(lparam, ctypes.byref(gi)):
+                                calisan[:] = [Yapi]
+                                if gi.dwID == GID_ZOOM:
+                                    zoom_isle(hwnd_, gi)
+                                    user32.CloseGestureInfoHandle(lparam)
+                                    return 0
+                                break
+                    except Exception:
+                        pass
+                return user32.CallWindowProcW(self._eski_proc, hwnd_, msg, wparam, lparam)
+
+            hwnd = self.tuval.winfo_id()
+            self._yeni_proc = WNDPROC(isle)
+            eski = set_long(hwnd, GWLP_WNDPROC, ctypes.cast(self._yeni_proc, ctypes.c_void_p))
+            if not eski:
+                return
+            self._eski_proc = eski
+
+            def kaldir(e):
+                if e.widget is self.tuval:
+                    try:
+                        set_long(hwnd, GWLP_WNDPROC, self._eski_proc)
+                    except Exception:
+                        pass
+
+            self.tuval.bind("<Destroy>", kaldir, add="+")
+
+            class GESTURECONFIG(ctypes.Structure):
+                _fields_ = [("dwID", wintypes.DWORD), ("dwWant", wintypes.DWORD), ("dwBlock", wintypes.DWORD)]
+
+            cfg = GESTURECONFIG(GID_ZOOM, 1, 0)
+            user32.SetGestureConfig(hwnd, 0, 1, ctypes.byref(cfg), ctypes.sizeof(cfg))
+        except Exception:
+            pass
+
     def fare_hareket(self, e):
         w, h = self.tuval.winfo_width(), self.tuval.winfo_height()
         cx, cy = w / 2 + self.kx, h / 2 + self.ky
@@ -611,6 +800,10 @@ class FonksiyonCizici:
         self.fx, self.fy = e.x, e.y
 
     def surukle(self, e):
+        if time.monotonic() - self.son_hareket < 0.35:
+            # Ignore mouse events that Windows emulates during a pinch gesture.
+            self.fx, self.fy = e.x, e.y
+            return
         self.kx += e.x - self.fx
         self.ky += e.y - self.fy
         self.fx, self.fy = e.x, e.y
@@ -628,6 +821,14 @@ class FonksiyonCizici:
             odak = None
         if not isinstance(odak, tk.Entry):
             self.sifirla()
+
+    def tus_zoom(self, carpan):
+        try:
+            odak = self.pencere.focus_get()
+        except KeyError:
+            odak = None
+        if not isinstance(odak, tk.Entry):
+            self.yakinlastir(carpan)
 
 
 def main():
